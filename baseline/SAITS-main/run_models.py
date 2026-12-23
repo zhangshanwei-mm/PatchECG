@@ -505,7 +505,7 @@ def impute_all_missing_data(model, train_data, val_data, test_data):
     imputation_saving_path = os.path.join(args.result_saving_path, "imputations.h5")
     
     # add ptb-xl from pic label
-    # with h5py.File('/data/0shared/zhangshanwei/data/2024cinc/from_picture_to_signal.h5', 'r') as f: # 原始的
+
     #     ytest_ndarray = f['labels'][:]
     
     
@@ -654,6 +654,79 @@ if __name__ == "__main__":
     # if utilize GPU and GPU available, then move
     if "cuda" in args.device and torch.cuda.is_available():
         model = model.to(args.device)
+    # ========== eval speed start ==========
+    import time as _time
+
+    def eval_saits_speed(model, args, n_test=400, warmup=10, repeat=50):
+        model.eval()
+        
+        # 1. 参数量
+        total_params = sum(p.numel() for p in model.parameters())
+        trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        
+        print("=" * 60)
+        print("  SAITS 参数量统计")
+        print("=" * 60)
+        print(f"  总参数量:   {total_params:>12,} ({total_params/1e6:.2f}M)")
+        print(f"  可训练参数: {trainable:>12,} ({trainable/1e6:.2f}M)")
+
+        # 2. 构造输入 — 和代码中 model_processing 一致
+        seq_len = args.seq_len        # 1000
+        feature_num = args.feature_num  # 12
+        
+        dummy_X = torch.randn(n_test, seq_len, feature_num).float().to(args.device)
+        dummy_mask = torch.ones_like(dummy_X).to(args.device)
+        # 模拟30%缺失
+        nan_mask = torch.rand_like(dummy_X) < 0.3
+        dummy_X[nan_mask] = 0
+        dummy_mask[nan_mask] = 0
+        
+        dummy_indices = torch.arange(n_test).to(args.device)
+        inputs = {
+            "indices": dummy_indices,
+            "X": dummy_X,
+            "missing_mask": dummy_mask,
+        }
+
+        # 3. 推理速度
+        with torch.no_grad():
+            for _ in range(warmup):
+                _ = model.impute(inputs)
+            if "cuda" in args.device:
+                torch.cuda.synchronize()
+
+            times = []
+            for _ in range(repeat):
+                if "cuda" in args.device:
+                    torch.cuda.synchronize()
+                t0 = _time.time()
+                _ = model.impute(inputs)
+                if "cuda" in args.device:
+                    torch.cuda.synchronize()
+                times.append(_time.time() - t0)
+
+        times = np.array(times) * 1000
+
+        print("\n" + "=" * 60)
+        print(f"  推理速度 ({args.device}, {n_test}样本, seq={seq_len}, feat={feature_num})")
+        print("=" * 60)
+        print(f"  平均:   {times.mean():.2f} ms / {n_test}样本")
+        print(f"  中位:   {np.median(times):.2f} ms")
+        print(f"  最快:   {times.min():.2f} ms")
+        print(f"  最慢:   {times.max():.2f} ms")
+        print(f"  单样本: {times.mean() / n_test:.3f} ms")
+        print(f"  吞吐量: {n_test * 1000 / times.mean():.1f} samples/s")
+
+        if "cuda" in args.device:
+            mem = torch.cuda.max_memory_allocated() / 1024**2
+            print(f"\n  GPU峰值显存: {mem:.1f} MB")
+        print("=" * 60)
+
+    # 调用
+    eval_saits_speed(model, args, n_test=400)
+    # ========== eval speed end ===
+
+
 
     if args.test_mode: # test mode
         logger.info("Entering testing mode...")
@@ -666,7 +739,7 @@ if __name__ == "__main__":
         model = load_model(model, args.model_path, logger)
         test_dataloader = unified_dataloader.get_test_dataloader()
         test_trained_model(model, test_dataloader)
-        if args.save_imputations: # 
+        if args.save_imputations: # 保存插补的数据，并且将labels的标签放入数据当中
             (
                 train_data,
                 val_data,
