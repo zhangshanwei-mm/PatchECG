@@ -44,10 +44,25 @@ from dataset_generating_scripts.data_processing_utils import (
     saving_into_h5,
 )
 
-path = '/data/0shared/zhangshanwei/data/2024cinc/ptb-xl/physionet.org/files/ptb-xl/1.0.3/'
+import sys
+from pathlib import Path
+
+_PROJECT = Path(__file__).resolve().parents[3]
+sys.path.append(str(_PROJECT / "src"))
+import patchecg_paths as _paths
+
+_ARCHIVE = _paths.ARCHIVE
+_OUTPUT = _paths.OUTPUT / "baseline"
+_PTBXL = _paths.PTBXL
+
+path = str(_PTBXL) + "/"
 sampling_rate=100
-agg_df = pd.read_csv(path+'scp_statements.csv', index_col=0)
-agg_df = agg_df[agg_df.diagnostic == 1]
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def _diagnostic_codes():
+    df = pd.read_csv(_PTBXL / "scp_statements.csv", index_col=0)
+    return df[df.diagnostic == 1]
 np.random.seed(40)
 
 def load_raw_data(df, sampling_rate, path):
@@ -59,6 +74,7 @@ def load_raw_data(df, sampling_rate, path):
     return data
 
 def aggregate_diagnostic(y_dic): # 需要修改
+    agg_df = _diagnostic_codes()
     tmp = []
     for key in y_dic.keys():
         if key in agg_df.index:
@@ -100,7 +116,7 @@ if __name__ == "__main__":
     
     # load ptb-xl dataset
 
-    database_path = "/data/0shared/zhangshanwei/data/2024cinc/ptb-xl/physionet.org/files/ptb-xl/1.0.3/"
+    database_path = str(_PTBXL) + "/"
     sampling_rate = 100
     # load and convert annotation data
     Y = pd.read_csv(database_path+'ptbxl_database.csv', index_col='ecg_id')

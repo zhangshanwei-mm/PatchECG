@@ -23,10 +23,25 @@ from dataset_generating_scripts.data_processing_utils import (
     saving_into_h5_ours,
 )
 
-path = '/data/0shared/zhangshanwei/data/2024cinc/ptb-xl/physionet.org/files/ptb-xl/1.0.3/'
+import sys
+from pathlib import Path
+
+_PROJECT = Path(__file__).resolve().parents[3]
+sys.path.append(str(_PROJECT / "src"))
+import patchecg_paths as _paths
+
+_ARCHIVE = _paths.ARCHIVE
+_OUTPUT = _paths.OUTPUT / "baseline"
+_PTBXL = _paths.PTBXL
+
+path = str(_PTBXL) + "/"
 sampling_rate=100
-agg_df = pd.read_csv(path+'scp_statements.csv', index_col=0)
-agg_df = agg_df[agg_df.diagnostic == 1]
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def _diagnostic_codes():
+    df = pd.read_csv(_PTBXL / "scp_statements.csv", index_col=0)
+    return df[df.diagnostic == 1]
 np.random.seed(40)
 
 def load_raw_data(df, sampling_rate, path):
@@ -37,17 +52,18 @@ def load_raw_data(df, sampling_rate, path):
     data = np.array([signal for signal, meta in data])
     return data
 
-def aggregate_diagnostic(y_dic): # 
+def aggregate_diagnostic(y_dic): # 需要修改
+    agg_df = _diagnostic_codes()
     tmp = []
     for key in y_dic.keys():
         if key in agg_df.index:
             tmp.append(agg_df.loc[key].diagnostic_subclass)
     return list(set(tmp))
 def encode_labels(data, label_to_index):
-
+# 初始化零矩阵，形状为[数据长度, 标签数量]
     target = torch.zeros((len(data), len(label_to_index))) # , dtype=torch.float32
     
-
+    # 填充矩阵
     for i, items in enumerate(data):
         for item in items:
             if item in label_to_index:
@@ -56,9 +72,9 @@ def encode_labels(data, label_to_index):
     return target
 def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
     """
-        row_data : [length,12]
-        len : 
-        layout : 
+        row_data : 输入维度为[length,12]
+        len : 输入的长度
+        layout : 表示排布的方式
             0 : 3 x 4
             1 : 3 x 4 + Ⅱ
             2 : 3 x 4 + Ⅱ + V1
@@ -73,7 +89,7 @@ def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
     data = np.array(row_data)
     
     if layout == 0:
-        #  3 x 4 
+        # 处理 3 x 4 的情况
         temp = length//4
         data[temp:length,0] = np.NaN
         data[temp:length,1] = np.NaN
@@ -99,7 +115,7 @@ def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
         return data
     
     elif layout == 1:
-        #  3 x 4 + Ⅱ 
+        # 处理 3 x 4 + Ⅱ 的情况
         temp = length//4
         data[temp:length,0] = np.NaN
         # data[temp:length,1] = np.NaN
@@ -124,7 +140,7 @@ def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
         data[0:3*temp,11] = np.NaN
         return data
     elif layout == 2:
-        #  3 x 4 + Ⅱ + V1 
+        # 处理 3 x 4 + Ⅱ + V1 的情况
         temp = length//4
         data[temp:length,0] = np.NaN
         # data[temp:length,1] = np.NaN
@@ -150,7 +166,7 @@ def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
         return data
     
     elif layout == 3:
-        #  2 x 6 
+        # 处理 2 x 6 的情况
         temp = length//2 # 
         data[temp:length,0] = np.NaN
         data[temp:length,1] = np.NaN
@@ -168,7 +184,7 @@ def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
         return data
     
     elif layout == 4:
-        #  2 x 6 + Ⅱ 
+        # 处理 2 x 6 + Ⅱ 的情况
         temp = length//2 # 
         data[temp:length,0] = np.NaN
         # data[temp:length,1] = np.NaN
@@ -190,7 +206,7 @@ def gen_true_ecg_layout(row_data,length = 1000,layout = 5):
         raise ValueError("Invalid layout value")
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate pyb-xl dataset")
-
+    # parser.add_argument("--file_path", help="path of dataset file", type=str) # 自定义path读取ptb-xl
     parser.add_argument( # add missing_rate 
         "--artificial_missing_rate",
         help="artificially mask out additional values",
@@ -206,7 +222,7 @@ if __name__ == "__main__":
     parser.add_argument( # save_path
         "--saving_path", type=str, help="parent dir of generated dataset", default="."
     )
-    parser.add_argument( #  
+    parser.add_argument( # 5倍交叉验证
         "--fold",type=int,help="5 fold ",default=1
     )
     
@@ -214,7 +230,7 @@ if __name__ == "__main__":
         "--layout",type=int,help="layout of the dataset",default=0
     )
     
-    args = parser.parse_args() # 
+    args = parser.parse_args() # 获取输入
     # save
     dataset_saving_dir = os.path.join(args.saving_path, args.dataset_name)
     if not os.path.exists(dataset_saving_dir):
@@ -229,7 +245,7 @@ if __name__ == "__main__":
     
     # load ptb-xl dataset
 
-    database_path = "/data/0shared/zhangshanwei/data/2024cinc/ptb-xl/physionet.org/files/ptb-xl/1.0.3/"
+    database_path = str(_PTBXL) + "/"
     sampling_rate = 100
     # load and convert annotation data
     Y = pd.read_csv(database_path+'ptbxl_database.csv', index_col='ecg_id')
@@ -299,7 +315,6 @@ if __name__ == "__main__":
     
     # =================
     # 2、signal from pic
-    # with h5py.File('/data/0shared/zhangshanwei/data/2024cinc/from_picture_to_signal.h5', 'r') as f:
     #     xtest = f['signals'][:]
     #     test_label = f['labels'][:]
     
@@ -311,17 +326,17 @@ if __name__ == "__main__":
 
     # ================
     # 3、signal from chaoyang
-    with h5py.File('/data/0shared/zhangshanwei/cinc/ours/data/chaoyan_AF_6x2.h5', 'r') as f:
+    with h5py.File(_paths.CHAOYANG / "chaoyan_AF_6x2.h5", 'r') as f:
         data1 = f['data'][:]
         label1 = f['labels'][:]
         numbers1 = f['numbers'][:]
     # read 12x1 AF 100 张
-    with h5py.File('/data/0shared/zhangshanwei/cinc/ours/data/chaoyan_AF_12x1.h5', 'r') as f:
+    with h5py.File(_paths.CHAOYANG / "chaoyan_AF_12x1.h5", 'r') as f:
         data2 = f['data'][:]
         label2 = f['labels'][:]
         numbers2 = f['numbers'][:]
     # read NAF 200 张
-    with h5py.File('/data/0shared/zhangshanwei/cinc/ours/data/chaoyan_NAF.h5', 'r') as f:
+    with h5py.File(_paths.CHAOYANG / "chaoyan_NAF.h5", 'r') as f:
         data3 = f['data'][:]
         label3 = f['labels'][:]
         numbers3 = f['numbers'][:]
@@ -345,8 +360,9 @@ if __name__ == "__main__":
 
     
     xtest = np.moveaxis(xtest, 1, 2)
-    ours_X = np.array(xtest) # 
-
+    ours_X = np.array(xtest) # 原始数据
+    
+    # 调整一下需要
     layout_X = np.array(xtest) # different layout test set
     scaler = StandardScaler()
     
@@ -384,7 +400,7 @@ if __name__ == "__main__":
     processed_data = {
         "train": train_set_dict,
         "val": val_set_dict,
-        "test": test_set_dict, # 
+        "test": test_set_dict, # 包含标签的数据
     }
     
 

@@ -1,0 +1,18 @@
+# Core environment used (Python 3.10).
+torch==2.2.2
+numpy==1.26.4
+pandas==2.2.3
+scipy==1.12.0
+scikit-learn==1.5.2
+wfdb==4.1.2
+h5py==3.12.1
+matplotlib==3.10.8
+openpyxl==3.1.5
+tqdm==4.64.1
+# PM / Chaoyang explainability
+shap==0.47.0
+# Transformer and image baseline adapters
+torchvision==0.17.2
+einops==0.8.0
+reformer-pytorch==1.4.4
+Pillow==10.3.0

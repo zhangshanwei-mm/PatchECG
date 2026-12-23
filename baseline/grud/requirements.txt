@@ -1,0 +1,9 @@
+numpy
+pandas
+scipy
+scikit-learn
+torch
+h5py
+wfdb
+pypots==1.5
+
